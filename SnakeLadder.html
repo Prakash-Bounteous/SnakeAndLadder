@@ -1,0 +1,555 @@
+<!-- <!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Ultimate Snake & Ladder</title>
+
+<style>
+body {
+  background: radial-gradient(circle at top, #222, #000);
+  font-family: 'Segoe UI', sans-serif;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  height: 100vh;
+  color: white;
+}
+
+/* GAME CONTAINER */
+.game {
+  display: flex;
+  gap: 30px;
+}
+
+/* BOARD */
+.board {
+  position: relative;
+  width: 520px;
+  height: 520px;
+  display: grid;
+  grid-template-columns: repeat(10, 1fr);
+  border-radius: 16px;
+  overflow: hidden;
+  background: linear-gradient(135deg, #f5deb3, #deb887);
+  box-shadow: 0 20px 50px rgba(0,0,0,0.7);
+}
+
+/* CELLS */
+.cell {
+  border: 1px solid rgba(0,0,0,0.2);
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  font-size: 12px;
+  font-weight: bold;
+  color: #333;
+  position: relative;
+}
+
+/* SVG LAYER */
+svg {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+/* SNAKES */
+.snake {
+  fill: none;
+  stroke-width: 18;
+  stroke-linecap: round;
+  filter: drop-shadow(0 5px 8px rgba(0,0,0,0.6));
+}
+
+.snake-pattern {
+  stroke-dasharray: 10 6;
+  opacity: 0.5;
+}
+
+/* SNAKE HEAD & TAIL */
+.snake-head {
+  fill: #1b5e20;
+}
+.snake-eye {
+  fill: white;
+}
+.snake-tail {
+  fill: #0d3b12;
+}
+
+/* LADDERS */
+.ladder-rail {
+  stroke: #8d6e63;
+  stroke-width: 10;
+  stroke-linecap: round;
+  filter: drop-shadow(0 4px 6px rgba(0,0,0,0.4));
+}
+.ladder-rung {
+  stroke: #5d4037;
+  stroke-width: 7;
+  stroke-linecap: round;
+}
+
+/* PLAYERS */
+.player {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  position: absolute;
+  border: 2px solid white;
+  transform: translate(-50%, -50%);
+}
+.p1 { background: red; }
+.p2 { background: blue; }
+.p3 { background: lime; }
+.p4 { background: gold; }
+
+/* PANEL */
+.panel {
+  width: 200px;
+}
+button {
+  width: 100%;
+  padding: 12px;
+  font-size: 16px;
+  border: none;
+  border-radius: 10px;
+  background: linear-gradient(135deg, #ff9800, #ff5722);
+  color: white;
+  cursor: pointer;
+  box-shadow: 0 5px 15px rgba(0,0,0,0.5);
+}
+button:hover { transform: scale(1.05); }
+</style>
+</head>
+
+<body>
+
+<div class="game">
+  <div class="board" id="board"></div>
+
+  <div class="panel">
+    <h2>🎲 Snake & Ladder</h2>
+    <p id="turn">Player 1 Turn</p>
+    <button onclick="rollDice()">Roll Dice</button>
+  </div>
+</div>
+
+<script>
+const board = document.getElementById("board");
+
+/* CREATE CELLS */
+let numbers = [];
+let num = 100;
+for (let r = 0; r < 10; r++) {
+  let row = [];
+  for (let c = 0; c < 10; c++) row.push(num--);
+  if (r % 2 === 1) row.reverse();
+  numbers.push(row);
+}
+
+numbers.flat().forEach(n => {
+  const cell = document.createElement("div");
+  cell.className = "cell";
+  cell.textContent = n;
+  cell.id = "cell-" + n;
+  board.appendChild(cell);
+});
+
+/* SVG */
+const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+svg.setAttribute("viewBox", "0 0 520 520");
+board.appendChild(svg);
+
+function center(n) {
+  const c = document.getElementById("cell-" + n);
+  const r = c.getBoundingClientRect();
+  const b = board.getBoundingClientRect();
+  return { x: r.left - b.left + r.width/2, y: r.top - b.top + r.height/2 };
+}
+
+/* PERFECT SNAKE */
+function drawSnake(from, to, color) {
+  const a = center(from);
+  const b = center(to);
+  const dx = (b.x - a.x)/2;
+  const dy = (b.y - a.y)/2;
+
+  const d = `M ${a.x} ${a.y}
+             C ${a.x+dx} ${a.y-dy},
+               ${b.x-dx} ${b.y+dy},
+               ${b.x} ${b.y}`;
+
+  ["", "snake-pattern"].forEach(cls => {
+    const p = document.createElementNS(svg.namespaceURI, "path");
+    p.setAttribute("d", d);
+    p.setAttribute("stroke", color);
+    p.setAttribute("class", "snake " + cls);
+    svg.appendChild(p);
+  });
+
+  const head = document.createElementNS(svg.namespaceURI, "circle");
+  head.setAttribute("cx", a.x);
+  head.setAttribute("cy", a.y);
+  head.setAttribute("r", 10);
+  head.setAttribute("class", "snake-head");
+  svg.appendChild(head);
+}
+
+/* PERFECT LADDER */
+function drawLadder(from, to) {
+  const a = center(from);
+  const b = center(to);
+  const gap = 14;
+
+  drawLine(a.x-gap, a.y, b.x-gap, b.y, "ladder-rail");
+  drawLine(a.x+gap, a.y, b.x+gap, b.y, "ladder-rail");
+
+  for (let i=1;i<9;i++) {
+    const t=i/9;
+    drawLine(
+      (a.x-gap)+t*((b.x-gap)-(a.x-gap)),
+      a.y+t*(b.y-a.y),
+      (a.x+gap)+t*((b.x+gap)-(a.x+gap)),
+      a.y+t*(b.y-a.y),
+      "ladder-rung"
+    );
+  }
+}
+
+function drawLine(x1,y1,x2,y2,cls){
+  const l=document.createElementNS(svg.namespaceURI,"line");
+  l.setAttribute("x1",x1);
+  l.setAttribute("y1",y1);
+  l.setAttribute("x2",x2);
+  l.setAttribute("y2",y2);
+  l.setAttribute("class",cls);
+  svg.appendChild(l);
+}
+
+/* DRAW BOARD ELEMENTS */
+drawSnake(99, 54, "#2ecc71");
+drawSnake(70, 33, "#e84393");
+drawSnake(47, 19, "#f1c40f");
+
+drawLadder(3, 38);
+drawLadder(15, 67);
+drawLadder(42, 89);
+
+/* PLAYERS */
+const players = [
+  {pos:1, el:createPlayer("p1")},
+  {pos:1, el:createPlayer("p2")},
+  {pos:1, el:createPlayer("p3")},
+  {pos:1, el:createPlayer("p4")}
+];
+
+let current = 0;
+
+function createPlayer(cls){
+  const p=document.createElement("div");
+  p.className="player "+cls;
+  board.appendChild(p);
+  return p;
+}
+
+function movePlayer(p){
+  const c=center(p.pos);
+  p.el.style.left=c.x+"px";
+  p.el.style.top=c.y+"px";
+}
+players.forEach(movePlayer);
+
+/* SNAKES & LADDERS MAP */
+const jump={
+  99:54,70:33,47:19,
+  3:38,15:67,42:89
+};
+
+function rollDice(){
+  let dice=Math.floor(Math.random()*6)+1;
+  let p=players[current];
+  p.pos=Math.min(100,p.pos+dice);
+  if(jump[p.pos]) p.pos=jump[p.pos];
+  movePlayer(p);
+
+  document.getElementById("turn").innerText=`Player ${current+1} rolled ${dice}`;
+  current=(current+1)%4;
+}
+</script>
+</body>
+</html> -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Ultimate Snake & Ladder</title>
+
+<style>
+body{
+  margin:0;
+  height:100vh;
+  display:flex;
+  justify-content:center;
+  align-items:center;
+  background:radial-gradient(circle,#222,#000);
+  font-family:Segoe UI,sans-serif;
+  color:white;
+}
+
+.game{display:flex;gap:30px}
+
+/* BOARD */
+.board{
+  position:relative;
+  width:520px;
+  height:520px;
+  display:grid;
+  grid-template-columns:repeat(10,1fr);
+  background:linear-gradient(135deg,#f5deb3,#deb887);
+  border-radius:18px;
+  overflow:hidden;
+  box-shadow:0 25px 60px rgba(0,0,0,.8);
+}
+
+.cell{
+  border:1px solid rgba(0,0,0,.25);
+  display:flex;
+  justify-content:center;
+  align-items:center;
+  font-weight:bold;
+  font-size:12px;
+  color:#333;
+}
+
+/* SVG */
+svg{
+  position:absolute;
+  inset:0;
+  pointer-events:none;
+}
+
+/* SNAKES */
+.snake{
+  fill:none;
+  stroke-width:18;
+  stroke-linecap:round;
+  filter:drop-shadow(0 6px 10px rgba(0,0,0,.6));
+}
+.snake-pattern{
+  stroke-dasharray:10 6;
+  opacity:.5;
+}
+.snake-head{fill:#1b5e20}
+
+/* LADDERS */
+.ladder-rail{
+  stroke:#8d6e63;
+  stroke-width:10;
+  stroke-linecap:round;
+  filter:drop-shadow(0 4px 6px rgba(0,0,0,.5));
+}
+.ladder-rung{
+  stroke:#5d4037;
+  stroke-width:7;
+  stroke-linecap:round;
+}
+
+/* PLAYERS */
+.player{
+  width:18px;height:18px;
+  border-radius:50%;
+  position:absolute;
+  transform:translate(-50%,-50%);
+  border:2px solid white;
+}
+.p1{background:red}
+.p2{background:deepskyblue}
+.p3{background:lime}
+.p4{background:gold}
+
+/* PANEL */
+.panel{width:220px}
+button{
+  width:100%;
+  padding:12px;
+  font-size:16px;
+  border:none;
+  border-radius:12px;
+  cursor:pointer;
+  color:white;
+  background:linear-gradient(135deg,#ff9800,#ff5722);
+  box-shadow:0 6px 18px rgba(0,0,0,.6);
+}
+button:disabled{opacity:.5;cursor:not-allowed}
+ol{padding-left:20px}
+</style>
+</head>
+
+<body>
+
+<div class="game">
+  <div class="board" id="board"></div>
+
+  <div class="panel">
+    <h2>🎲 Snake & Ladder</h2>
+    <p id="turn">Player 1 Turn</p>
+    <button id="diceBtn" onclick="rollDice()">Roll Dice</button>
+    <h3>🏆 Winners</h3>
+    <ol id="winners"></ol>
+  </div>
+</div>
+
+<script>
+const board=document.getElementById("board");
+
+/* CREATE BOARD */
+let num=100,rows=[];
+for(let r=0;r<10;r++){
+  let row=[];
+  for(let c=0;c<10;c++)row.push(num--);
+  if(r%2)row.reverse();
+  rows.push(row);
+}
+rows.flat().forEach(n=>{
+  let d=document.createElement("div");
+  d.className="cell";
+  d.id="cell-"+n;
+  d.textContent=n;
+  board.appendChild(d);
+});
+
+/* SVG */
+const svg=document.createElementNS("http://www.w3.org/2000/svg","svg");
+svg.setAttribute("viewBox","0 0 520 520");
+board.appendChild(svg);
+
+function center(n){
+  const c=document.getElementById("cell-"+n);
+  const r=c.getBoundingClientRect();
+  const b=board.getBoundingClientRect();
+  return{x:r.left-b.left+r.width/2,y:r.top-b.top+r.height/2};
+}
+
+/* DRAW SNAKE */
+function drawSnake(from,to,color){
+  const a=center(from),b=center(to);
+  const dx=(b.x-a.x)/2,dy=(b.y-a.y)/2;
+  const d=`M ${a.x} ${a.y} C ${a.x+dx} ${a.y-dy}, ${b.x-dx} ${b.y+dy}, ${b.x} ${b.y}`;
+
+  ["","snake-pattern"].forEach(cls=>{
+    let p=document.createElementNS(svg.namespaceURI,"path");
+    p.setAttribute("d",d);
+    p.setAttribute("stroke",color);
+    p.setAttribute("class","snake "+cls);
+    svg.appendChild(p);
+  });
+
+  let h=document.createElementNS(svg.namespaceURI,"circle");
+  h.setAttribute("cx",a.x);
+  h.setAttribute("cy",a.y);
+  h.setAttribute("r",10);
+  h.setAttribute("class","snake-head");
+  svg.appendChild(h);
+}
+
+/* DRAW LADDER */
+function drawLadder(from,to){
+  const a=center(from),b=center(to),gap=14;
+  line(a.x-gap,a.y,b.x-gap,b.y,"ladder-rail");
+  line(a.x+gap,a.y,b.x+gap,b.y,"ladder-rail");
+
+  for(let i=1;i<9;i++){
+    let t=i/9;
+    line(
+      (a.x-gap)+t*((b.x-gap)-(a.x-gap)),
+      a.y+t*(b.y-a.y),
+      (a.x+gap)+t*((b.x+gap)-(a.x+gap)),
+      a.y+t*(b.y-a.y),
+      "ladder-rung"
+    );
+  }
+}
+function line(x1,y1,x2,y2,c){
+  let l=document.createElementNS(svg.namespaceURI,"line");
+  l.setAttribute("x1",x1);
+  l.setAttribute("y1",y1);
+  l.setAttribute("x2",x2);
+  l.setAttribute("y2",y2);
+  l.setAttribute("class",c);
+  svg.appendChild(l);
+}
+
+/* DRAW ELEMENTS */
+drawSnake(99,54,"#2ecc71");
+drawSnake(70,33,"#e84393");
+drawSnake(47,19,"#f1c40f");
+
+drawLadder(3,38);
+drawLadder(15,67);
+drawLadder(42,89);
+
+/* PLAYERS */
+const players=[
+  {id:1,pos:1,finished:false,el:create("p1")},
+  {id:2,pos:1,finished:false,el:create("p2")},
+  {id:3,pos:1,finished:false,el:create("p3")},
+  {id:4,pos:1,finished:false,el:create("p4")}
+];
+function create(cls){
+  let p=document.createElement("div");
+  p.className="player "+cls;
+  board.appendChild(p);
+  return p;
+}
+function move(p){
+  let c=center(p.pos);
+  p.el.style.left=c.x+"px";
+  p.el.style.top=c.y+"px";
+}
+players.forEach(move);
+
+/* GAME LOGIC */
+const jump={99:54,70:33,47:19,3:38,15:67,42:89};
+let current=0,finishedPlayers=[];
+
+function rollDice(){
+  let p=players[current];
+  if(p.finished){nextTurn();return;}
+
+  let dice=Math.floor(Math.random()*6)+1;
+  p.pos=Math.min(100,p.pos+dice);
+  if(jump[p.pos])p.pos=jump[p.pos];
+  move(p);
+
+  if(p.pos===100 && !p.finished){
+    p.finished=true;
+    finishedPlayers.push(p);
+    addWinner(p);
+  }
+
+  document.getElementById("turn").innerText=`Player ${p.id} rolled ${dice}`;
+  nextTurn();
+}
+
+function nextTurn(){
+  if(finishedPlayers.length===players.length){
+    document.getElementById("turn").innerText="🎉 Game Over";
+    document.getElementById("diceBtn").disabled=true;
+    return;
+  }
+  do{current=(current+1)%players.length}
+  while(players[current].finished);
+  document.getElementById("turn").innerText=`Player ${players[current].id} Turn`;
+}
+
+function addWinner(p){
+  const li=document.createElement("li");
+  const place=finishedPlayers.length;
+  const label=place===1?"🥇 1st":place===2?"🥈 2nd":place===3?"🥉 3rd":"4th";
+  li.innerText=`Player ${p.id} - ${label}`;
+  document.getElementById("winners").appendChild(li);
+}
+</script>
+</body>
+</html>
